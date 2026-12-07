@@ -1,40 +1,40 @@
 {
-  "week": 202649,
-  "updated": "2026-11-30T13:00:02.538Z",
+  "week": 202650,
+  "updated": "2026-12-07T12:46:19.598Z",
   "table": [
     {
       "name": "patient",
-      "rating": 1302.8,
-      "w": 8,
-      "l": 0,
+      "rating": 1274.6,
+      "w": 7,
+      "l": 1,
       "d": 0
     },
     {
       "name": "greedy",
-      "rating": 1224.7,
+      "rating": 1229.2,
       "w": 5,
       "l": 3,
       "d": 0
     },
     {
-      "name": "adapt",
-      "rating": 1195.8,
+      "name": "random",
+      "rating": 1203,
       "w": 4,
       "l": 4,
       "d": 0
     },
     {
-      "name": "greedy#2",
-      "rating": 1154.1,
+      "name": "adapt",
+      "rating": 1153.8,
       "w": 2,
       "l": 6,
       "d": 0
     },
     {
-      "name": "random",
-      "rating": 1122.6,
-      "w": 1,
-      "l": 7,
+      "name": "greedy#2",
+      "rating": 1139.4,
+      "w": 2,
+      "l": 6,
       "d": 0
     }
   ],
@@ -42,15 +42,15 @@
     {
       "a": "greedy",
       "b": "greedy#2",
-      "winner": "a",
-      "turns": 8,
+      "winner": "b",
+      "turns": 9,
       "seed": null
     },
     {
       "a": "greedy#2",
       "b": "greedy",
       "winner": "b",
-      "turns": 7,
+      "turns": 9,
       "seed": null
     },
     {
@@ -63,54 +63,12 @@
     {
       "a": "adapt",
       "b": "greedy",
-      "winner": "a",
+      "winner": "b",
       "turns": 8,
       "seed": null
     },
     {
       "a": "greedy",
-      "b": "patient",
-      "winner": "b",
-      "turns": 11,
-      "seed": null
-    },
-    {
-      "a": "patient",
-      "b": "greedy",
-      "winner": "a",
-      "turns": 6,
-      "seed": null
-    },
-    {
-      "a": "greedy",
-      "b": "random",
-      "winner": "a",
-      "turns": 7,
-      "seed": null
-    },
-    {
-      "a": "random",
-      "b": "greedy",
-      "winner": "b",
-      "turns": 7,
-      "seed": null
-    },
-    {
-      "a": "greedy#2",
-      "b": "adapt",
-      "winner": "b",
-      "turns": 7,
-      "seed": null
-    },
-    {
-      "a": "adapt",
-      "b": "greedy#2",
-      "winner": "a",
-      "turns": 7,
-      "seed": null
-    },
-    {
-      "a": "greedy#2",
       "b": "patient",
       "winner": "b",
       "turns": 10,
@@ -118,23 +76,65 @@
     },
     {
       "a": "patient",
-      "b": "greedy#2",
+      "b": "greedy",
       "winner": "a",
       "turns": 14,
       "seed": null
     },
     {
-      "a": "greedy#2",
+      "a": "greedy",
       "b": "random",
       "winner": "a",
+      "turns": 8,
+      "seed": null
+    },
+    {
+      "a": "random",
+      "b": "greedy",
+      "winner": "b",
       "turns": 7,
+      "seed": null
+    },
+    {
+      "a": "greedy#2",
+      "b": "adapt",
+      "winner": "b",
+      "turns": 6,
+      "seed": null
+    },
+    {
+      "a": "adapt",
+      "b": "greedy#2",
+      "winner": "b",
+      "turns": 8,
+      "seed": null
+    },
+    {
+      "a": "greedy#2",
+      "b": "patient",
+      "winner": "b",
+      "turns": 10,
+      "seed": null
+    },
+    {
+      "a": "patient",
+      "b": "greedy#2",
+      "winner": "a",
+      "turns": 6,
+      "seed": null
+    },
+    {
+      "a": "greedy#2",
+      "b": "random",
+      "winner": "b",
+      "turns": 22,
       "seed": null
     },
     {
       "a": "random",
       "b": "greedy#2",
-      "winner": "b",
-      "turns": 8,
+      "winner": "a",
+      "turns": 10,
       "seed": null
     },
     {
@@ -154,29 +154,29 @@
     {
       "a": "adapt",
       "b": "random",
-      "winner": "a",
-      "turns": 9,
+      "winner": "b",
+      "turns": 8,
       "seed": null
     },
     {
       "a": "random",
       "b": "adapt",
-      "winner": "a",
-      "turns": 7,
+      "winner": "b",
+      "turns": 8,
       "seed": null
     },
     {
       "a": "patient",
       "b": "random",
       "winner": "a",
-      "turns": 7,
+      "turns": 8,
       "seed": null
     },
     {
       "a": "random",
       "b": "patient",
-      "winner": "b",
-      "turns": 6,
+      "winner": "a",
+      "turns": 18,
       "seed": null
     }
   ]
