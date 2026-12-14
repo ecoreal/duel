@@ -13,3 +13,5 @@ rope: 2026-W48 — rope-greedy 1201.5
 rope: 2026-W49 — rope-greedy 1201.5
 2026-W50 — patient 1274.6 · greedy 1229.2 · random 1203
 rope: 2026-W50 — rope-greedy 1201.5
+2026-W51 — patient 1258.7 · greedy#2 1207.6 · adapt 1204.3
+rope: 2026-W51 — rope-greedy 1201.5
