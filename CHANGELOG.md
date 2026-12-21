@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- 🧭 `duel compare --dry-run` validates the selected task and Git base and previews the run destinations without creating worktrees or running commands.
+- 🧩 Unnamed compare commands may contain `=` (for example `node -e ...`) without being mistaken for `NAME=COMMAND`; report replacement also has a Windows-safe existing-file fallback.
+- 🥇 `duel compare` — run two coding-agent commands from the same Git commit in temporary worktrees, execute user-defined setup/checks, and write a local HTML report plus JSON sidecar. Reusable `schemaVersion: 1` task manifests keep comparisons repeatable.
+- 🧾 Compare reports now capture the final worktree after checks, preserve signal/timeout details, reject stray arguments and incompatible CLI options, validate API inputs, and follow a published JSON schema. Each report file is written through an atomic sibling-file replacement; a destination symlink is replaced as a directory entry, keeping its target untouched. Files are private to the current user on POSIX systems.
+- 🔎 `--include-logs` optionally captures bounded stdout/stderr in reports (16 KiB per stream per process); logs remain excluded by default and `--no-logs` overrides the manifest.
+- 🛠 Compare timeout values are capped at Node's timer limit, and the default JSON report joins the HTML report in `.gitignore`.
+- 🧹 Timed-out and output-capped game agents and compare commands now terminate their process trees on POSIX and Windows; CI runs compare tests under Bash and verifies that `sh` is available.
+- 🧾 Compare now fails clearly if Git cannot include untracked agent changes in the final report.
+- 📝 Arena docs use the latest committed standings and disclose network access for URL-based `duel adopt`.
+- 🔧 Supported Node.js baseline is now 22+, with CI coverage on majors 22, 24, and 26; Node 18 and 20 have reached end of life.
+- 🧰 Added a copyable comparison task and manifest starter, with first-run instructions that show where to install duel and how to configure repository checks.
+- 🧹 Compare commands and game agents now clean up leftover POSIX process-group and Windows process-tree children on normal exit, as well as on timeout.
+- 🚀 `duel init` creates a starter task and manifest at the current Git repository root without overwriting existing files.
+- 📦 Added `npm run smoke:package` and wired it into CI to pack, install, initialize, and run a comparison from the actual npm tarball.
+- 🧪 Added regression coverage for background children after successful compare and game-agent exits, unnamed commands containing `=`, `duel init` root detection, no-overwrite behavior, and dry-run side effects; all 87 tests pass on Linux with Node.js 22.23.5, 24.14.1, and 26.14.0.
 - 🎲 `duel stream --pickban` — the draft runs before the first blow, live, and the bans land in the replay written at the end (`duel stream` was the one path that skipped the draft).
 - 🐛 `bin/duel.js` now turns a bad path into one clean line (`duel: no such file: …`) instead of a node stack trace, matching `tape`.
 

@@ -24,9 +24,17 @@ export function loadReplay(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-// integrity: re-simulating seed+moves under the replay's own ruleset must
-// reproduce the stored log — clash/1 replays verify under clash/1 forever
+// Integrity: re-simulating seed+moves under the replay's ruleset must
+// reproduce its stored log and result — clash/1 remains verifiable forever.
 export function verifyReplay(replay) {
-  const { log } = play(replay.seed, replay.moves.map(m => m[0]), replay.moves.map(m => m[1]), replay.game, replay.bans || []);
-  return JSON.stringify(log) === JSON.stringify(replay.log);
+  try {
+    if (!replay || !Number.isSafeInteger(replay.seed) || !Array.isArray(replay.moves) || !Array.isArray(replay.log)) return false;
+    const { log, result } = play(replay.seed, replay.moves.map(m => m[0]), replay.moves.map(m => m[1]), replay.game, replay.bans || []);
+    const sameLog = JSON.stringify(log) === JSON.stringify(replay.log);
+    // Older in-memory replay records may omit result; saved replay files include it.
+    const sameResult = replay.result === undefined || JSON.stringify(result) === JSON.stringify(replay.result);
+    return sameLog && sameResult;
+  } catch {
+    return false;
+  }
 }

@@ -4,7 +4,7 @@ import { runDraft, draftLine } from '../src/draft.js';
 import { askAgent } from '../src/agent.js';
 import { play, agentView, banView, legalMoves, clampBans, movesOf, moveKind, banAllowed, legalBans } from '../src/engine.js';
 import { saveReplay, verifyReplay } from '../src/replay.js';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,10 +34,12 @@ test('the seed decides who bans first, so a series alternates', async () => {
 });
 
 test('bans actually change the game: a banned move is not played', async () => {
-  // `greedy` loves heavy; ban it and the same seed plays differently
+  // `patient` deterministically charges and cashes heavy; ban it and the same
+  // seed must never contain that move.
   const seed = 7;
-  const plain = await (await import('../src/cli.js')).runMatch('builtin:greedy', 'builtin:random', { seed, timeout: 5000, game: 'clash/2' });
-  const forced = await (await import('../src/cli.js')).runMatch('builtin:greedy', 'builtin:random', { seed, timeout: 5000, game: 'clash/2', bans: ['heavy'] });
+  const patient = 'node bots/patient.mjs';
+  const plain = await (await import('../src/cli.js')).runMatch(patient, patient, { seed, timeout: 5000, game: 'clash/2' });
+  const forced = await (await import('../src/cli.js')).runMatch(patient, patient, { seed, timeout: 5000, game: 'clash/2', bans: ['heavy'] });
   assert.ok(plain.movesA.includes('heavy') || plain.movesB.includes('heavy'), 'the control game does use heavy');
   assert.ok(!forced.movesA.includes('heavy'), 'A never plays a banned move');
   assert.ok(!forced.movesB.includes('heavy'), 'B never plays a banned move');
@@ -137,6 +139,73 @@ test('a silent agent loses the draft gracefully (legal fallback, still flagged)'
     const { bans, fails } = await runDraft({ cmdA: `sh ${bot}`, cmdB: 'builtin:greedy', seed: 1, game: 'clash/2', timeout: 3000 });
     assert.equal(bans.length, 2);
     assert.ok(fails.a + fails.b >= 1, 'the mute side is counted');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('agent timeout kills background processes before returning a fallback move', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'duel-agent-timeout-'));
+  try {
+    const marker = join(dir, 'late-child-marker');
+    const command = `(sleep 1; touch '${marker}') & wait`;
+    const moveView = { game: 'clash/2', moves: ['strike', 'heavy', 'heal', 'charge'], turn: 1 };
+    const banView = { ...moveView, phase: 'ban' };
+    const [moveResult, banResult] = await Promise.all([
+      askAgent(command, moveView, 100),
+      askAgent(command, banView, 100),
+    ]);
+    assert.equal(moveResult.ok, false);
+    assert.equal(moveResult.raw, '(timeout)');
+    assert.equal(banResult.ok, false);
+    assert.equal(banResult.raw, '(timeout)');
+    assert.equal(banResult.ban, 'strike');
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 1200));
+    assert.equal(existsSync(marker), false, 'a timed-out bot child must not outlive the fallback result');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('successful move and ban replies clean up background bot processes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'duel-agent-success-'));
+  try {
+    const marker = join(dir, 'late-child-marker');
+    const command = `node -e "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], 'late'), 1000)" '${marker}' & printf '{"move":"strike","ban":"heavy"}'`;
+    const moveView = { game: 'clash/2', moves: ['strike', 'heavy', 'heal', 'charge'], turn: 1 };
+    const banView = { ...moveView, phase: 'ban' };
+    const [moveResult, banResult] = await Promise.all([
+      askAgent(command, moveView, 3000),
+      askAgent(command, banView, 3000),
+    ]);
+    assert.equal(moveResult.move, 'strike');
+    assert.equal(moveResult.ok, true);
+    assert.equal(banResult.ban, 'heavy');
+    assert.equal(banResult.ok, true);
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 350));
+    assert.equal(existsSync(marker), false, 'a successful bot reply must not leave its child running');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('oversized bot output kills its process tree and returns a bounded error', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'duel-agent-output-'));
+  try {
+    const marker = join(dir, 'late-child-marker');
+    const command = `(sleep 1; touch '${marker}') & printf '%70000s' x; wait`;
+    const moveView = { game: 'clash/2', moves: ['strike', 'heavy', 'heal', 'charge'], turn: 1 };
+    const banView = { ...moveView, phase: 'ban' };
+    const [moveResult, banResult] = await Promise.all([
+      askAgent(command, moveView, 3000),
+      askAgent(command, banView, 3000),
+    ]);
+    assert.equal(moveResult.ok, false);
+    assert.match(moveResult.raw, /stdout exceeded 65536 bytes/);
+    assert.equal(banResult.ok, false);
+    assert.match(banResult.raw, /stdout exceeded 65536 bytes/);
+    await new Promise(resolvePromise => setTimeout(resolvePromise, 1200));
+    assert.equal(existsSync(marker), false, 'an output-limited bot child must not keep running');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

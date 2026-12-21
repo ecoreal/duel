@@ -1,13 +1,15 @@
 // An agent is any executable: it receives the match state as JSON on stdin
 // and must print {"move":"strike|heavy|heal|charge"} on stdout. That's the
 // whole protocol — bash, python, a curl-to-LLM script, anything can fight.
-// Failures are never fatal: a dead, slow or delinquent agent just jabs.
+// Failures are never fatal: a dead, slow or delinquent agent uses the default move.
 // A "ghost" is a recorded replay fighting again: ghost:<file>:<0|1>.
 import { spawn } from 'node:child_process';
 import { builtinBot } from './builtin.js';
 import { validMove, defaultMove } from './engine.js';
 import { loadReplay } from './replay.js';
+import { terminateProcessTree } from './process-tree.js';
 
+const MAX_AGENT_OUTPUT_BYTES = 64 * 1024;
 const ghostCache = new Map();
 
 export function agentName(cmd) {
@@ -53,11 +55,11 @@ export async function askAgent(cmd, view, timeoutMs = 1500) {
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn('sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn('sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32' });
     } catch (e) {
       return resolve({ move: defaultMove(view.game), ok: false, raw: String(e) });
     }
-    let out = '', settled = false;
+    let out = '', outputBytes = 0, outputTooLarge = false, settled = false;
     const finish = (move, ok, raw) => {
       if (settled) return;
       settled = true;
@@ -65,13 +67,31 @@ export async function askAgent(cmd, view, timeoutMs = 1500) {
       resolve({ move: validMove(move, view.game, view.banned || []), ok, raw: String(raw).slice(0, 200) });
     };
     const timer = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch {}
+      terminateProcessTree(child, 'SIGKILL');
       finish(defaultMove(view.game), false, '(timeout)');
     }, timeoutMs);
     // spawn errors (ENOENT) and EPIPE when the child dies before we write
     child.on('error', err => finish(defaultMove(view.game), false, err.message || err));
-    child.stdout.on('data', d => (out += d));
-    child.on('close', () => {
+    child.stdout.on('data', d => {
+      if (outputTooLarge) return;
+      if (outputBytes + d.length > MAX_AGENT_OUTPUT_BYTES) {
+        outputTooLarge = true;
+        terminateProcessTree(child, 'SIGKILL');
+        return;
+      }
+      outputBytes += d.length;
+      out += d.toString('utf8');
+    });
+    // A background child can keep stdout open after the shell has printed a
+    // valid reply. Kill the process group on shell exit so `close` does not
+    // wait for an unrelated descendant.
+    let exitCleanup;
+    child.once('exit', () => { exitCleanup = terminateProcessTree(child, 'SIGKILL'); });
+    child.on('close', async () => {
+      clearTimeout(timer);
+      await exitCleanup;
+      await terminateProcessTree(child, 'SIGKILL');
+      if (outputTooLarge) return finish(defaultMove(view.game), false, `(stdout exceeded ${MAX_AGENT_OUTPUT_BYTES} bytes)`);
       const m = out.match(/"move"\s*:\s*"([a-z]+)"/);
       if (m) finish(m[1], true, out);
       else finish(defaultMove(view.game), false, out.trim() || '(no output)');
@@ -98,11 +118,11 @@ export async function askBan(cmd, view, timeoutMs = 1500) {
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn('sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn('sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32' });
     } catch {
       return resolve({ ban: legal[0], ok: false, raw: '(spawn failed)' });
     }
-    let out = '', settled = false;
+    let out = '', outputBytes = 0, outputTooLarge = false, settled = false;
     const finish = (ban, ok, raw) => {
       if (settled) return;
       settled = true;
@@ -110,10 +130,25 @@ export async function askBan(cmd, view, timeoutMs = 1500) {
       const pick = legal.includes(ban) ? ban : legal[0];
       resolve({ ban: pick, ok, raw: String(raw).slice(0, 200) });
     };
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish(legal[0], false, '(timeout)'); }, timeoutMs);
+    const timer = setTimeout(() => { terminateProcessTree(child, 'SIGKILL'); finish(legal[0], false, '(timeout)'); }, timeoutMs);
     child.on('error', err => finish(legal[0], false, err.message || err));
-    child.stdout.on('data', d => (out += d));
-    child.on('close', () => {
+    child.stdout.on('data', d => {
+      if (outputTooLarge) return;
+      if (outputBytes + d.length > MAX_AGENT_OUTPUT_BYTES) {
+        outputTooLarge = true;
+        terminateProcessTree(child, 'SIGKILL');
+        return;
+      }
+      outputBytes += d.length;
+      out += d.toString('utf8');
+    });
+    let exitCleanup;
+    child.once('exit', () => { exitCleanup = terminateProcessTree(child, 'SIGKILL'); });
+    child.on('close', async () => {
+      clearTimeout(timer);
+      await exitCleanup;
+      await terminateProcessTree(child, 'SIGKILL');
+      if (outputTooLarge) return finish(legal[0], false, `(stdout exceeded ${MAX_AGENT_OUTPUT_BYTES} bytes)`);
       const m = out.match(/"ban"\s*:\s*"([a-z]+)"/);
       if (m) finish(m[1], true, out);
       else finish(legal[0], false, out.trim() || '(no output)');

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ecoreal/duel/main/schemas/compare-config.schema.json",
+  "schemaVersion": 1,
+  "repo": "../..",
+  "base": "HEAD",
+  "taskFile": "fix.md",
+  "checks": [
+    "npm test",
+    "git diff --check"
+  ],
+  "out": "../../reports/duel-compare.html"
+}

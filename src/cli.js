@@ -4,14 +4,26 @@ import { saveReplay, loadReplay, verifyReplay } from './replay.js';
 import { runLadder } from './elo.js';
 import { renderFrame, vis, dim } from './render.js';
 import { watch } from './tui.js';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
-const VERSION = '0.1.0';
-const HELP = `⚔ duel ${VERSION} — a deterministic AI agent arena in your terminal
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const COMPARE_FLAG_KEYS = new Set([
+  'agents', 'checks', 'setup', 'task', 'taskFile', 'config', 'repo', 'base',
+  'agentTimeout', 'stepTimeout', 'includeLogs', 'out', 'dryRun',
+]);
+const HELP = `⚔ duel ${VERSION} — compare coding agents and play deterministic terminal games
 
 usage:
+  duel --version                     print the installed version
+  duel --help                        show this help
+  duel init                          create a compare task and manifest in the current Git repository
+  duel compare (--task TEXT | --task-file FILE | --config FILE) --agent NAME=COMMAND --agent NAME=COMMAND
+                [--check COMMAND] [--setup COMMAND] [--repo DIR] [--base REF] [--out report.html]
+                [--agent-timeout MS] [--step-timeout MS] [--include-logs | --no-logs] [--dry-run]
+                                      compare coding agents on the same repository task
   duel run <agentA> <agentB> [--seed N] [--game clash/2|rope/1] [--timeout MS] [--json]
                               [--pickban] each side bans one move before the match
+  duel verify <replay.json>          verify the recorded moves, log, and result
   duel watch <replay.json>            spectate with playback controls
   duel frame <replay.json> [turn]     render one frame to stdout (--plain)
   duel eval <A> <B> [--games 50]      statistical matchup report (sides swapped)
@@ -25,18 +37,36 @@ usage:
   duel film <replay> [--every 3]      arena storyboard frames (paste-ready)
   duel rules [game]                   print the rulesets
   duel ladder <agent...>              round-robin, ELO table -> ladder.json
-  duel adopt <gist-url|file>          import + verify a replay; fight its ghost
+  duel adopt <gist-url|http-url|file> import + verify a replay; fight its ghost
   duel bots                           where the sample bots live
 
 an agent is any executable: it reads the match state as JSON on stdin
 and prints {"move":"<one of view.moves>"} on stdout.
+for compare, {task}, {task_file}, and {repo} expand inside each agent command;
+at least one --check is required without --config. CLI options override config values.
+--include-logs stores the first 16 KiB per output stream per process; --no-logs disables it.
+--dry-run validates the inputs and previews report paths without running setup, agent, or check commands.
+Worktrees isolate files, not permissions.
 built-in opponents: builtin:random  builtin:greedy  builtin:rope-greedy`;
 
 function parseFlags(argv) {
   const flags = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--seed') flags.seed = Number(argv[++i]);
+    if (a === '--agent') (flags.agents ??= []).push(argv[++i]);
+    else if (a === '--check') (flags.checks ??= []).push(argv[++i]);
+    else if (a === '--setup') (flags.setup ??= []).push(argv[++i]);
+    else if (a === '--task') flags.task = argv[++i];
+    else if (a === '--task-file') flags.taskFile = argv[++i];
+    else if (a === '--config') flags.config = argv[++i];
+    else if (a === '--repo') flags.repo = argv[++i];
+    else if (a === '--base') flags.base = argv[++i];
+    else if (a === '--agent-timeout') flags.agentTimeout = Number(argv[++i]);
+    else if (a === '--step-timeout') flags.stepTimeout = Number(argv[++i]);
+    else if (a === '--include-logs') flags.includeLogs = true;
+    else if (a === '--no-logs') flags.includeLogs = false;
+    else if (a === '--dry-run') flags.dryRun = true;
+    else if (a === '--seed') flags.seed = Number(argv[++i]);
     else if (a === '--game') flags.game = argv[++i];
     else if (a === '--best') flags.best = Math.max(1, Number(argv[++i]) || 1);
     else if (a === '--games') flags.games = Number(argv[++i]);
@@ -56,7 +86,6 @@ function parseFlags(argv) {
     else if (a === '--json') flags.json = true;
     else if (a === '--plain') flags.plain = true;
     else if (a === '--width') flags.width = Number(argv[++i]);
-    else if (a === '--height') flags.height = Number(argv[++i]);
     else if (a === '-h' || a === '--help') flags.help = true;
     else flags._.push(a);
   }
@@ -89,9 +118,79 @@ const scoreOf = (game, result) => GAMES[game]?.rope
   : `hp ${result.hp[0]}:${result.hp[1]}`;
 
 export async function main(argv) {
+  if (argv[0] === '--version' || argv[0] === '-V') { console.log(`duel ${VERSION}`); return; }
+  if (argv[0] === '--help' || argv[0] === '-h') { console.log(HELP); return; }
   const [cmd, ...rest] = argv;
   const flags = parseFlags(rest);
   if (!cmd || flags.help) { console.log(HELP); process.exitCode = cmd ? 0 : 1; return; }
+
+  if (cmd === 'compare') {
+    if (flags._.length) throw new Error(`unexpected compare argument${flags._.length === 1 ? '' : 's'}: ${flags._.join(' ')}`);
+    const unsupported = Object.keys(flags).filter(key => key !== '_' && !COMPARE_FLAG_KEYS.has(key));
+    if (unsupported.length) {
+      const options = unsupported.map(key => `--${key.replace(/[A-Z]/g, char => `-${char.toLowerCase()}`)}`);
+      throw new Error(`unsupported compare option${options.length === 1 ? '' : 's'}: ${options.join(', ')}`);
+    }
+    const { compareAgents, loadCompareConfig } = await import('./compare.js');
+    const config = flags.config ? loadCompareConfig(flags.config) : {};
+    const taskOptions = flags.task != null || flags.taskFile != null
+      ? { task: flags.task, taskFile: flags.taskFile }
+      : { task: config.task, taskFile: config.taskFile };
+    const result = await compareAgents({
+      ...config,
+      repo: flags.repo ?? config.repo,
+      base: flags.base ?? config.base,
+      ...taskOptions,
+      agents: flags.agents || [],
+      setup: flags.setup?.length ? flags.setup : config.setup || [],
+      checks: flags.checks?.length ? flags.checks : config.checks || [],
+      out: flags.out ?? config.out,
+      agentTimeout: flags.agentTimeout ?? config.agentTimeout,
+      stepTimeout: flags.stepTimeout ?? config.stepTimeout,
+      includeLogs: flags.includeLogs ?? config.includeLogs ?? false,
+      dryRun: flags.dryRun ?? false,
+    });
+    if (flags.dryRun) {
+      const { plan, htmlPath, jsonPath } = result;
+      console.log(`⚔ compare dry run · ${plan.repoPath} · ${plan.baseCommit.slice(0, 12)}`);
+      console.log(`  agents: ${plan.agents.map(agent => agent.name).join(' · ')}`);
+      console.log(`  setup steps per agent: ${plan.setupCommands.length} · checks per agent: ${plan.checkCommands.length}`);
+      console.log(`  logs: ${plan.includeLogs ? 'included by request' : 'disabled'}`);
+      for (const warning of plan.warnings) console.log(`  note: ${warning}`);
+      console.log(`  reports would be written to: ${htmlPath} · ${jsonPath}`);
+      console.log('  dry run complete; no worktrees were created and setup, agent, and check commands were not run.');
+      return;
+    }
+    const { report, htmlPath, jsonPath } = result;
+    const checkCount = report.checkCommands.length;
+    console.log(`⚔ compare · ${report.repo} · ${report.base.commit.slice(0, 12)}`);
+    for (const agent of report.agents) {
+      const passedChecks = agent.checks.filter(check => check.exitCode === 0 && !check.timedOut && !check.error).length;
+      const setupState = agent.setup.length && agent.setup.some(step => step.exitCode !== 0 || step.timedOut || step.error) ? ' · setup failed' : '';
+      const agentState = agent.timedOut ? 'agent timed out' : agent.signal ? `agent signal ${agent.signal}` : `agent exit ${agent.exitCode ?? 'error'}`;
+      console.log(`  ${agent.passed ? '✓' : '✗'} ${agent.name} · ${agentState}${setupState} · ${passedChecks}/${checkCount} checks · ${(agent.durationMs / 1000).toFixed(1)}s total`);
+    }
+    console.log(`   ${report.conclusion}`);
+    console.log(`💾 report → ${htmlPath} · ${jsonPath}`);
+    if (!report.agents.some(agent => agent.passed)) process.exitCode = 1;
+    return;
+  }
+
+  if (cmd === 'init') {
+    if (flags._.length) throw new Error(`unexpected init argument${flags._.length === 1 ? '' : 's'}: ${flags._.join(' ')}`);
+    const unsupported = Object.keys(flags).filter(key => key !== '_');
+    if (unsupported.length) {
+      const options = unsupported.map(key => `--${key.replace(/[A-Z]/g, char => `-${char.toLowerCase()}`)}`);
+      throw new Error(`unsupported init option${options.length === 1 ? '' : 's'}: ${options.join(', ')}`);
+    }
+    const { initializeCompareTask } = await import('./init.js');
+    const { repoRoot, files } = initializeCompareTask();
+    console.log(`created compare starter in ${repoRoot}`);
+    for (const file of files) console.log(`  ${file}`);
+    console.log('edit the task and checks, then run:');
+    console.log("  duel compare --config .duel/tasks/compare.json --agent 'first=COMMAND' --agent 'second=COMMAND'");
+    return;
+  }
 
   if (cmd === 'bots') {
     console.log(`sample bots ship with the repo:
@@ -183,6 +282,21 @@ try: duel run bots/greedy.mjs builtin:random --seed 7`);
     const [file] = flags._;
     if (!file) { console.error('duel watch: need a replay file'); process.exitCode = 1; return; }
     await watch(loadReplay(file), renderFrame);
+    return;
+  }
+
+  if (cmd === 'verify') {
+    const [file] = flags._;
+    if (!file) { console.error('duel verify: need a replay file'); process.exitCode = 1; return; }
+    let replay;
+    try { replay = loadReplay(file); }
+    catch { console.error(`duel verify: cannot read ${file}`); process.exitCode = 1; return; }
+    if (!replay.result || !verifyReplay(replay)) {
+      console.error(`❌ replay failed integrity check: ${file}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`✅ replay verified · ${replay.game || DEFAULT_GAME} · seed ${replay.seed} · ${replay.result?.turns ?? replay.log.length} turns`);
     return;
   }
 

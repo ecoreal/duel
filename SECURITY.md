@@ -14,7 +14,8 @@ public issue for security-relevant reports.
 ## By design (not vulnerabilities)
 
 - duel is offline by default. If a feature talks to the network, it is
-  documented in the README; anything beyond that is a bug worth reporting.
+  documented in the README or its linked guides; anything beyond that is a bug
+  worth reporting.
 - Files under the user's home are read/modified only where the README says so.
 
 ## Data handling

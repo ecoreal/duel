@@ -22,6 +22,12 @@ body:
       label: Node version (node -v)
     validations:
       required: true
+  - type: input
+    id: duel
+    attributes:
+      label: duel version (duel --version)
+    validations:
+      required: true
   - type: textarea
     id: expected
     attributes:

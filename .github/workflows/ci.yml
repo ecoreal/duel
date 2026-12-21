@@ -10,14 +10,21 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [18, 20, 22, 24]
+        node: [22, 24, 26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: verify comparison shell
+        run: sh -c 'exit 0'
+        shell: bash
       - run: npm test
+        shell: bash
+      - name: install and smoke-test packed npm package
+        run: npm run smoke:package
+        shell: bash
       - name: smoke (built-ins play a match)
         run: node bin/duel.js run builtin:greedy builtin:random --seed 42 --out demo-replay.json
       - name: replay integrity

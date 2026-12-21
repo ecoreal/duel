@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ecoreal/duel/main/schemas/compare-report.schema.json",
+  "title": "duel compare report",
+  "description": "Versioned JSON sidecar written by duel compare.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "createdAt",
+    "repo",
+    "base",
+    "task",
+    "setupCommands",
+    "checkCommands",
+    "includeLogs",
+    "warnings",
+    "winner",
+    "conclusion",
+    "agents"
+  ],
+  "properties": {
+    "schema": { "const": "duel.compare/1" },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "repo": { "type": "string", "minLength": 1 },
+    "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "commit"],
+      "properties": {
+        "requested": { "type": "string" },
+        "commit": { "type": "string", "minLength": 1 }
+      }
+    },
+    "task": { "type": "string", "minLength": 1 },
+    "setupCommands": { "type": "array", "items": { "type": "string" } },
+    "checkCommands": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "includeLogs": { "type": "boolean" },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "winner": { "type": ["string", "null"] },
+    "conclusion": { "type": "string", "minLength": 1 },
+    "agents": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "$ref": "#/$defs/agent" }
+    }
+  },
+  "$defs": {
+    "logs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stdout", "stderr"],
+      "properties": {
+        "stdout": { "$ref": "#/$defs/logStream" },
+        "stderr": { "$ref": "#/$defs/logStream" }
+      }
+    },
+    "logStream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "truncated"],
+      "properties": {
+        "text": { "type": "string" },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "exitCode", "signal", "timedOut", "durationMs"],
+      "properties": {
+        "command": { "type": "string" },
+        "exitCode": { "type": ["integer", "null"] },
+        "signal": { "type": ["string", "null"] },
+        "timedOut": { "type": "boolean" },
+        "interrupted": { "type": "boolean" },
+        "error": { "type": "string" },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "logs": { "$ref": "#/$defs/logs" }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "passed",
+        "summary",
+        "exitCode",
+        "signal",
+        "timedOut",
+        "durationMs",
+        "agentDurationMs",
+        "setup",
+        "checks",
+        "changedFiles",
+        "diff",
+        "diffTruncated"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "passed": { "type": "boolean" },
+        "summary": { "type": "string" },
+        "exitCode": { "type": ["integer", "null"] },
+        "signal": { "type": ["string", "null"] },
+        "timedOut": { "type": "boolean" },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "agentDurationMs": { "type": "integer", "minimum": 0 },
+        "agentLogs": { "$ref": "#/$defs/logs" },
+        "setup": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "checks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
+        "changedFiles": { "type": "array", "items": { "type": "string" } },
+        "diff": { "type": "string" },
+        "diffTruncated": { "type": "boolean" }
+      }
+    }
+  }
+}

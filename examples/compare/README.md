@@ -1,0 +1,23 @@
+# Coding-agent comparison starter
+
+From an installed duel command, run `duel init` inside the target Git repository to create these two files automatically. The command refuses to overwrite existing files.
+
+Copy `compare.json` and `fix.md` into `.duel/tasks/` in the repository you want to compare:
+
+```sh
+mkdir -p .duel/tasks
+cp /path/to/duel/examples/compare/compare.json .duel/tasks/compare.json
+cp /path/to/duel/examples/compare/fix.md .duel/tasks/fix.md
+```
+
+Replace the task template with a concrete goal and acceptance criteria. Update `checks` for the target repository; the sample uses `npm test` and expects a Node.js project. The `repo` and `out` paths are relative to the manifest and assume it lives in `.duel/tasks/`.
+
+Run the task with two installed and authenticated coding-agent CLIs:
+
+```sh
+duel compare --config .duel/tasks/compare.json \
+  --agent 'codex=codex exec --sandbox workspace-write {task}' \
+  --agent 'claude=claude -p --permission-mode acceptEdits {task}'
+```
+
+See the [main README](../../README.md) for command behavior, setup commands, report contents, and safety boundaries.

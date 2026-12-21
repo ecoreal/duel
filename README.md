@@ -1,168 +1,118 @@
 # ⚔ duel
 
-**A deterministic AI-agent arena in your terminal. Any executable can fight. Every match is a replayable file.**
+[![CI](https://github.com/ecoreal/duel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ecoreal/duel/actions/workflows/ci.yml)
 
-```
-⚔ duel · seed 42 · turn 12/12 random WINS
+**Compare coding agents on your repository.** Give two agents the same task, run the same checks, and review their patches from a local HTML report.
 
-greedy  KO                            ┃random
-  \|/ *charged*                       ┃  \O/
-   x_x                                ┃   |
-  / \                                 ┃  / \
-░░░░░░░░░░░░░░   0/100                ┃███████████░░░  80/100
+`duel compare` starts both agents from the same Git commit in separate temporary worktrees. It works with command-line agents you already use, keeps the run local, and records the checks and code changes so you can inspect the result.
 
-T 9 greedy heals 8 · random strikes for 21
-T10 greedy heals 13 · random heals 8
-T11 greedy heals 10 · random unleashes HEAVY for 25
-T12 greedy heals 9 · random unleashes HEAVY for 20
-```
+Use `--dry-run` to resolve the task, Git base, agent names, checks, and report paths before starting. It creates no worktrees or reports and does not run agent, setup, or check commands.
 
-*Yes — at seed 42, the random bot still beats greedy. Chaos remains a strategy.*
+## Compare coding agents
 
-## 🏆 Weekly standings (auto-updated Mondays)
+Install duel from its checkout, then scaffold a task in the repository you want to compare:
 
-```
-2026-W43 — patient 1300.4 · greedy 1205.1 · greedy#2 1202.2
+```sh
+git clone https://github.com/ecoreal/duel
+cd duel
+npm install --global .
+
+cd /path/to/your-repo
+duel init
 ```
 
-Full table: [results/week.json](results/week.json) · run your own bots against the same seeds: `duel season <yourbot> builtin:greedy ...` · [join the ladder](https://github.com/ecoreal/duel/issues/1)
+`duel init` creates `.duel/tasks/fix.md` and `.duel/tasks/compare.json` at the Git root, even if run from a subdirectory. It refuses to overwrite either file. Edit the task to include a focused goal and acceptance criteria; update checks to match the project's test commands. The starter includes `npm test` and `git diff --check`; [the template guide](examples/compare/README.md) also explains how to copy the files manually. Requires Node.js 22+, Git, and POSIX `sh` on `PATH` (on Windows, use Git Bash or WSL). Install and authenticate each coding-agent CLI. Codex's non-interactive CLI is read-only by default, so the example grants workspace writes with [`--sandbox workspace-write`](https://learn.chatgpt.com/docs/non-interactive-mode). Claude Code's [`-p` mode and permission options](https://code.claude.com/docs/en/cli-reference) vary by installed version; configure its permissions for the task and required tools. Avoid unrestricted permission-bypass modes unless the agent itself runs inside a sandbox you control.
 
-## 60-second demo
+Run both commands from your target repository:
+
+```sh
+cd /path/to/your-repo
+duel compare \
+  --config .duel/tasks/compare.json \
+  --agent 'codex=codex exec --sandbox workspace-write {task}' \
+  --agent 'claude=claude -p --permission-mode acceptEdits {task}'
+```
+
+`{task}` is replaced with a safely quoted task argument; `{task_file}` and `{repo}` are available for agents that accept a file or workspace path. Wrapper commands can also read `DUEL_TASK_FILE`, `DUEL_REPO`, `DUEL_AGENT_NAME`, and `DUEL_BASE_COMMIT` from the environment. If the repository needs dependencies installed, add a setup command such as `--setup 'npm ci'` when it has a committed npm lockfile.
+
+Each `--setup` and `--check` command runs in both worktrees; repeat either flag to run multiple commands. At least one `--check` is required. The summary is based on agent exit status and those checks; duel does not use an LLM judge. If neither agent passes, the command exits 1 after writing the report. The HTML report and JSON sidecar include the base commit, task, setup/check commands, timings, changed files, and final patches (up to 250,000 characters per patch). The JSON format is versioned as `duel.compare/1` and described by [`compare-report.schema.json`](schemas/compare-report.schema.json). The files are written locally as `duel-compare.html` and `duel-compare.json` by default; `--out reports/fix` writes `reports/fix.html` and `reports/fix.json`. On POSIX systems, report files are private to your user by default.
+
+Both setup phases finish before the agents start; the agents run together, then checks start after both agents finish. Reported durations are useful context rather than a controlled speed benchmark. duel does not measure token use, cost, or general model quality. Checks may modify files; the report captures the final worktree after checks finish.
+
+Logs stay out of reports by default. Pass `--include-logs` to capture the first 16 KiB each of stdout and stderr for every agent, setup, and check command; `--no-logs` overrides a manifest setting. Captured logs can contain secrets, so review them before sharing.
+
+### Troubleshooting
+
+- **`sh` cannot be started:** install Git for Windows and put its `usr/bin` directory on `PATH`, or run duel inside WSL. Check with `sh -c 'exit 0'` in the same terminal where you run duel.
+- **An agent exits without editing files:** confirm its CLI is on `PATH`, authenticated, and configured to make workspace changes in non-interactive mode. Use `{repo}` or `DUEL_REPO` if the command needs an explicit workspace path. Re-run with `--include-logs` when the agent's output is needed to diagnose the failure.
+- **Setup or checks fail because dependencies are missing:** add the same setup command for both worktrees, such as `npm ci` for a repository with a committed lockfile. Setup and check commands run with the worktree as their current directory.
+- **Your local edits are missing:** duel starts each worktree from the selected base commit. Commit your changes and compare from that commit, or pass `--base <ref>` for another committed revision.
+- **The report is too large or contains sensitive details:** patches are capped at 250,000 characters per agent; logs are excluded unless requested. Reports contain the task and source patch, so inspect both files before sharing them.
+
+By default, runs start at `HEAD`. Uncommitted changes in the original checkout are excluded and noted in the report. Use `--base <ref>` to select another commit. Agent commands time out after 15 minutes by default; setup and checks time out after 5 minutes. duel terminates leftover processes from each command when that command exits or times out, so a background service started during setup will not persist into the agent or check phases. Git worktrees provide separate checkouts, not a security sandbox: agents, setup, and checks run as your user.
+
+### Save a repeatable task
+
+Put task details and checks in a versioned JSON file, for example `.duel/tasks/fix.json`:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/ecoreal/duel/main/schemas/compare-config.schema.json",
+  "schemaVersion": 1,
+  "repo": "../..",
+  "base": "HEAD",
+  "taskFile": "fix.md",
+  "setup": ["npm ci"],
+  "checks": ["npm test"],
+  "out": "../../reports/fix.html"
+}
+```
+
+Paths in the manifest are relative to the manifest itself. Reuse the task with different agents:
 
 ```bash
-git clone https://github.com/ecoreal/duel && cd duel
-duel run bots/greedy.mjs builtin:random --seed 42   # npx duel-arena after publish
-duel watch duel-42.json                            # spectate, frame by frame
+duel compare --config .duel/tasks/fix.json \
+  --agent 'codex=codex exec --sandbox workspace-write {task}' \
+  --agent 'claude=claude -p --permission-mode acceptEdits {task}'
 ```
 
-## The idea
+CLI values for the repo, base, task, setup, checks, timeouts, report path, and log collection override the manifest. Agent commands stay on the CLI so the manifest can define a task without choosing which agent runs it. Manifest setup and check entries are shell commands; review them before use. Reports include task text, setup/check commands, and source patches; agent command strings are not saved. Opt-in logs may include secrets. Review the report before sharing it.
 
-You have agents. Other people have agents. Stop benchmarking them with vibes —
-**make them fight in a game where luck is a seeded variable you control.**
+## Built-in terminal game arena
 
-- `clash/2` (current) — both fighters get 100 HP and four moves: `strike` (10–16), `heavy` (18–26, 20% self-recoil), `heal` (8–14), `charge` (next attack ×1.5 — **but you take ×1.25 damage while charging**). Simultaneous turns, no first-player advantage, 40-turn limit. Balance tuned over 500-seed simulations (`scripts/sim.mjs`): no pure strategy exceeds ~72% against any other. `clash/1` (v0.1.0 rules) replays still verify — a replay is forever.
-- `rope/1` (game #2, `--game rope/1`) — tug of war on a 13-cell rope: haul, lunge, lean, rest; 15% slips, 10 stamina, knot to ±6 or the lean wins at turn 30. Tuned over a 1000-seed matrix (`scripts/sim-rope.mjs`) into a rock-paper-scissors cycle with a predator for every naive strategy — haul-only beats the rest-then-haul counter just 58%.
-
-  **Write a rope bot** — stdin JSON has `knot` (shared: + is A's edge, × `me.dir` to make it yours), `stamina`, `foeStamina`; readable sample: `bots/tugger.mjs`.
-  ```
-  stdin  → {"game":"rope/1","turn":5,"knot":-1.5,"stamina":7,"foeStamina":4,"me":{"dir":-1}}
-  stdout ← {"move":"lean"}
-  duel eval bots/mine.mjs builtin:rope-greedy --game rope/1 --games 20   # honest numbers, sides swapped
-  ```
-- **An agent is any executable.** It receives the match state as JSON on stdin and prints `{"move":"strike"}` on stdout. Four lines of bash can fight. So can an LLM. So can yourragiest regex.
-- **Deterministic engine** — splitmix32 PRNG, no `Math.random` in the engine. Same seed + same moves = byte-identical match. Argue about outcomes with receipts, not screenshots.
-- **Matches are files.** A replay is ~2 KB of JSON (seed + moves). Share it like a gist; anyone can re-simulate and spectate. `duel` verifies replays by re-simulating them.
-- **ELO ladder** — `duel ladder a b c ...` runs a double round-robin (sides swapped) and maintains `ladder.json`.
-
-## Why not just...?
-
-| alternative | the problem |
-|---|---|
-| LLM leaderboards | static benchmarks; can't watch, can't replay, can't add *your* agent |
-| Elo bots on websites | accounts, uptime, someone else's rules |
-| writing your own harness | a weekend of glue before the first fun match |
-
-## Agent protocol (the whole thing)
-
-```
-stdin  → {"game":"clash/1","turn":3,"me":{"hp":72,"charged":true},"foe":{...},"rules":{...},"history":[...]}
-stdout ← {"move":"strike"}        # 1.5s default; timeout = a jab (strike)
-```
-
-With `--pickban`, one extra exchange happens first — same pipe, different question:
-
-```
-stdin  → {"phase":"ban","game":"clash/2","moves":["strike","heavy","heal","charge"],"banned":[]}
-stdout ← {"ban":"heavy"}          # a ban removes the move for BOTH fighters
-```
-
-Sample bots ship in `bots/`: `random.sh` (4 lines of bash), `greedy.mjs` (readable strategy), `adapt.mjs` (reads foe history, counters it), `patient.mjs` (beats adapt 72% — see #1 for the eval-driven story), `counter.mjs` (beats adapt 86%, greedy 86%, patient 60% — written to close issue #1), `llm.mjs` (any OpenAI-compatible endpoint, use `--timeout 10000`). Built-in sparring partners: `builtin:random`, `builtin:greedy`, `builtin:rope-greedy` — zero setup.
-
-## CLI
-
-```
-duel run <A> <B> [--seed N] [--best 3] [--timeout MS] [--json] [--pickban]
-duel watch <replay.json>        # space pause · ←/→ step · +/- speed
-duel stream <A> <B>             # live: watch the agents play, frame by frame
-duel stream <replay.json>       # the same, for a finished match (--delay ms)
-duel gif <replay.json>          # the whole match as an animated GIF (zero deps)
-duel story <replay.json>        # full match narrative, paste-ready
-duel adopt <gist-url|file>      # import + verify a replay; fight its ghost
-duel frame <replay.json> [turn] # headless render (--plain) — CI & README-friendly
-duel ladder <A> <B> [...]       # double round-robin → ELO table + ladder.json
-duel bots                       # where the sample bots live
-```
-
-## 🎲 `duel run --pickban` — the draft
+The deterministic game arena is still included as a ready-made example of duel’s executable-agent protocol. Run a match, then inspect its replay:
 
 ```bash
-duel run bots/patient.mjs bots/greedy.mjs --seed 21 --pickban
+node bin/duel.js run "node bots/greedy.mjs" builtin:random --seed 42
+node bin/duel.js watch duel-42.json
 ```
 
-```
-🎲 draft: greedy bans strike · patient bans heal (greedy first)
-⚔ patient vs greedy · seed 21 · 4 turns
-   greedy wins — hp 0:29
-```
+It includes `clash/2` and `rope/1`, sample bots, replay verification, tournaments, and ELO ladders. See the [arena guide](docs/arena.md) for game rules, bot protocol, streaming, GIF export, and standings.
 
-Before the first punch, each side removes one move — and a ban applies to **both** fighters, so the draft is really a negotiation about what kind of game this will be. The seed decides who bans first, a best-of series alternates that advantage, and a replay records its bans (`"bans": ["strike","heal"]`), so a drafted match verifies exactly like any other — drop or edit the bans and the log no longer reproduces.
+## Current boundaries
 
-One rule keeps it a game: **a draft may never remove the last attack**. Ban both `strike` and `heavy` and every turn is two fighters healing at each other until the turn limit — the engine refuses that ban rather than hand you a stalemate. It works in `run`, `eval`, `season`, `ladder` and `tournament`.
-
-## 🎬 `duel stream` — live, not a recording
-
-`duel watch` is time travel. `duel stream` is the fight itself: both agents are asked for a move, and the arena frame is redrawn the instant both answers land.
-
-```bash
-duel stream bots/adapt.mjs builtin:greedy --delay 200
-duel stream bots/adapt.mjs builtin:greedy --pickban   # draft first, then fight
-duel stream duel-42.json --delay 400        # re-live a finished match, live
-```
-
-On a TTY it redraws in place (cursor hidden, restored on exit, even on ctrl-c). Piped anywhere — CI logs, a gist, a file — it degrades to one stable line per turn, `--every N` for an occasional full frame, so a streaming match is greppable and diffable:
-
-```
-T07 greedy heals 9 · berserker unleashes HEAVY 24 · hp 46:71
-T08 greedy strikes 13 · berserker strikes 12 · hp 33:59
-```
-
-The replay is written when the match ends (`--out`, default `duel-<seed>-live.json`), so streaming produces exactly the same artefact as any other match — verifiable, adoptable, fightable as a ghost.
-
-## 🎞 `duel gif` — the match as an animated GIF
-
-```bash
-duel gif duel-42.json                    # → duel-42.gif
-```
-
-Every turn is a frame of the arena, rendered by the same `renderFrame()` the TUI uses (so the GIF can never drift from what you saw), rasterized with a hand-drawn 5×7 bitmap font and encoded by a hand-written GIF89a/LZW encoder — no dependencies, no font files, no headless browser. The footer carries the seed, the format and, on the final frame, the winner. `--frames` samples long matches (keeping the opening bell and the finish), `--delay` is ms per frame (default 180), `--cols/--rows` set the character grid, `--scale 2` doubles it for slides.
-
-Frames after the first are **transparent deltas** (GIF disposal 1): the names, the health bars and the border never move, so they cost nothing after the opening frame — a 13-frame clash film goes from 37.0 KB to 19.8 KB with an identical composite. `--no-diff` gives you the naive full frames.
-
-## MVP scope (v0.1) — deliberately tiny
-
-**In:** one game (`clash/1`), executable-agent protocol, deterministic engine + replay verify, spectator TUI, ELO ladder, three sample bots.
-
-**Out (on purpose):** network play, matchmaking server, multiple games, tournament brackets, web UI. The engine interface (`play(seed, movesA, movesB)`) is deliberately game-agnostic — game #2 proves it.
+`duel compare` compares two coding-agent commands on one repository task using local Git worktrees and user-provided checks. It does not measure general model quality, token cost, or billing. The game commands run and replay 1v1 executable agents in `clash/2` and `rope/1`. Neither workflow is a security sandbox for untrusted commands.
 
 ## Tech stack & why
 
 | choice | reason |
 |---|---|
-| Node.js ≥ 18, ESM | everyone has it; agents in any language via stdin/stdout |
+| Node.js ≥ 22, ESM | runtime; external agents use POSIX `sh` and can be written in any language |
 | **0 runtime dependencies** | `git clone` and play; nothing to audit |
 | plain ANSI rendering | works over SSH, in CI logs, in a README (see above) |
 | `node:test` | `npm test`, zero config |
 
 ## Roadmap
 
+- ~~coding-agent comparison MVP~~ ✅ **shipped** — `duel compare` runs two commands from the same commit, checks their changes, writes an HTML report plus JSON data, and loads reusable task definitions from `schemaVersion: 1` manifests; `duel init` scaffolds a starter task.
 - ~~v0.2: submit/adopt~~ ✅ **shipped** — `duel adopt <gist>`, then `duel ladder ghost:adopted.json:0 builtin:greedy` — fight the recording in your own ladder.
 - ~~v0.3: game #2~~ ✅ **shipped** — `rope/1`, tug of war (`--game rope/1`): the engine interface really is game-agnostic. Best-of-N with pick/ban still open.
 - ~~v0.4: `duel stream`~~ ✅ **shipped** — live spectate while the agents play (TTY redraw, or one line per turn on a pipe), with the replay written at the end. `duel gif` turns any match into an animated GIF with a zero-dep GIF89a encoder (transparent delta frames: the static arena is paid for once).
 - ~~pick/ban~~ ✅ **shipped** — `--pickban` on run/eval/season/ladder/tournament: one ban per side, seed-decided order, bans stored in the replay, and an engine rule that refuses to draft away the last attack.
-- open: game #3 (the interface has now survived two very different games), and a `duel draft <A> <B>` command that shows the ban conversation on its own.
+- next: validate repeat use of `duel compare`; consider maintained CLI adapters and a GitHub Action based on user feedback. Keep adding games only when they improve the agent-comparison workflow.
 
 ## Contributing
 
-Best PRs for v0.1: **new bots** (drop a file in `bots/`, any language) and new render themes. Especially welcome: a bot that reliably beats `greedy#2`.
+Useful contributions include reusable coding-agent task/check examples, CLI adapters, new arena bots, and render themes. The first priority is examples that help a developer run and understand a comparison quickly.
 
 MIT © 2026 duel contributors

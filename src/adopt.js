@@ -32,8 +32,10 @@ export async function adopt(input, outPath) {
   const text = await fetchText(src);
   let replay;
   try { replay = JSON.parse(text); } catch { throw new Error('not valid JSON'); }
-  if (!replay.seed || !Array.isArray(replay.moves)) throw new Error('not a duel replay (need seed + moves)');
-  if (!verifyReplay(replay)) throw new Error('replay failed integrity check — moves do not reproduce the stored log');
+  if (!replay || !Number.isSafeInteger(replay.seed) || !Array.isArray(replay.moves) || !Array.isArray(replay.log) || !replay.result) {
+    throw new Error('not a duel replay (need integer seed, moves, log, and result)');
+  }
+  if (!verifyReplay(replay)) throw new Error('replay failed integrity check — moves do not reproduce the stored log/result');
   writeFileSync(outPath, JSON.stringify(replay, null, 2) + '\n');
   return replay;
 }

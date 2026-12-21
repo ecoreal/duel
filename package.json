@@ -1,19 +1,23 @@
 {
   "name": "duel-arena",
   "version": "0.1.1",
-  "description": "⚔️ duel — a deterministic AI agent arena in your terminal. Any executable can fight. Every match is a replayable file.",
+  "description": "Compare coding agents on repository tasks with isolated Git worktrees, user-defined checks, and local reports. Includes a deterministic terminal agent arena.",
   "type": "module",
   "bin": {
     "duel": "bin/duel.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.0.0"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "smoke:package": "node scripts/smoke-package.mjs"
   },
   "keywords": [
     "ai-agents",
+    "coding-agents",
+    "agent-evaluation",
+    "git-worktree",
     "llm",
     "arena",
     "benchmark",
@@ -36,6 +40,8 @@
   "files": [
     "bin",
     "src",
+    "schemas",
+    "docs/arena.md",
     "bots",
     "examples"
   ]
