@@ -19,5 +19,5 @@ test('duel eval prints a one-decimal averages line and a full percentage table',
   // Percentages are shares of the same game count, so they add up to 100
   // (the draws column is omitted when there are no draws).
   const shares = [...plain.matchAll(/([\d.]+)%/g)].map(m => Number(m[1]));
-  assert.ok(Math.abs(shares.reduce((a, b) => a + b, 0) - 100) < 0.05, shares.join(' + '));
+  assert.ok(Math.abs(shares.reduce((a, b) => a + b, 0) - 100) <= shares.length * 0.05 + 1e-9, shares.join(" + "));
 });
