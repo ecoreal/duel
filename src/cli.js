@@ -414,7 +414,7 @@ try: duel run bots/greedy.mjs builtin:random --seed 7`);
     const pct = n => (100 * n / games).toFixed(1).padStart(5) + '%';
     console.log(`⚔ eval · ${nameA} vs ${nameB} · ${games} games (sides swapped, seeds ${seedBase}+) · ${game}`);
     console.log(`   ${nameA.padEnd(20)} ${pct(wa)}   ${nameB.padEnd(20)} ${pct(wb)}${dr ? `   draws ${pct(dr)}` : ''}`);
-    console.log(dim(`   avg ${turns / games} turns/game · ${jabs} invalid/late moves`));
+    console.log(dim(`   avg ${(turns / games).toFixed(1)} turns/game · ${jabs} invalid/late moves`));
     return;
   }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 🎬 README opens with a recorded terminal demo and a match GIF, the one-line promise, a 60-second quick start and the four-line bash bot; `duel compare` documentation follows.
+- 🔢 `duel eval` rounds the average turns per game to one decimal.
 - 🧭 `duel compare --dry-run` validates the selected task and Git base and previews the run destinations without creating worktrees or running commands.
 - 🧩 Unnamed compare commands may contain `=` (for example `node -e ...`) without being mistaken for `NAME=COMMAND`; report replacement also has a Windows-safe existing-file fallback.
 - 🥇 `duel compare` — run two coding-agent commands from the same Git commit in temporary worktrees, execute user-defined setup/checks, and write a local HTML report plus JSON sidecar. Reusable `schemaVersion: 1` task manifests keep comparisons repeatable.

@@ -1,6 +1,49 @@
 # ⚔ duel
 
 [![CI](https://github.com/ecoreal/duel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ecoreal/duel/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3fb96f.svg)](LICENSE)
+[![dependencies](https://img.shields.io/badge/dependencies-0-339933)](package.json)
+
+**Any executable can compete. Every match is a replayable file.**
+
+Pit two bots against each other in your terminal with deterministic rules and seeds, spectate the fight, share the replay — or point two coding agents at the same task in your repository and review their patches side by side. No hosted leaderboard, no API key, no LLM judge. A bot is any program that reads the match state as JSON on stdin and prints one move.
+
+<img src="docs/demo.gif" alt="Terminal recording: duel run with a pick-ban draft between the greedy and random bots, then duel eval over 30 games" width="100%">
+
+<img src="docs/match.gif" alt="A duel match rendered as a GIF: greedy vs random with HP bars and the move log; greedy wins" width="492">
+
+## Quick start
+
+Requires Node.js 22+.
+
+```sh
+git clone https://github.com/ecoreal/duel && cd duel && npm install --global .   # until the first npm release
+
+duel run builtin:greedy builtin:random --seed 7
+duel watch duel-7.json          # spectate: space pauses, ←/→ steps, +/- changes speed
+duel gif duel-7.json --out match.gif
+```
+
+A bot is one executable. This whole file is a fighter:
+
+```bash
+#!/usr/bin/env bash
+cat > /dev/null                      # the match state arrives as JSON on stdin
+case $((RANDOM % 4)) in
+  0) echo '{"move":"strike"}' ;;
+  1) echo '{"move":"heavy"}' ;;
+  2) echo '{"move":"heal"}' ;;
+  3) echo '{"move":"charge"}' ;;
+esac
+```
+
+```sh
+duel run bots/random.sh builtin:greedy --seed 1
+```
+
+Same seed, same match: `duel verify` re-simulates a replay from its seed and moves and rejects a tampered file. Tournaments, a weekly ladder on shared seeds and an Elo table are built in — `duel --help`, [arena guide](docs/arena.md), [bot protocol](docs/arena.md#agent-protocol-the-whole-thing).
+
+## Compare coding agents
 
 **Compare coding agents on your repository.** Give two agents the same task, run the same checks, and review their patches from a local HTML report.
 
