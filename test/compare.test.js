@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { compareAgents, loadCompareConfig } from '../src/compare.js';
@@ -10,6 +10,10 @@ import { main } from '../src/cli.js';
 import { initializeCompareTask } from '../src/init.js';
 
 const shellAvailable = spawnSync('sh', ['-c', 'exit 0'], { stdio: 'ignore' }).status === 0;
+// Windows has no process groups: after a command exits, `taskkill /T` cannot reach
+// the grandchildren it left behind. Tracked in https://github.com/ecoreal/duel/issues/2.
+const windowsOrphanCleanup = process.platform === 'win32'
+  && 'background children left by an exited command are not cleaned up on Windows yet (#2)';
 
 function tempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'duel-compare-test-'));
@@ -144,7 +148,9 @@ test('duel init creates task files at the repository root from a nested director
   const configPath = join(repo, '.duel', 'tasks', 'compare.json');
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
 
-  assert.equal(result.repoRoot, repo);
+  // Git reports the canonical path: /private/var instead of /var on macOS, long names instead of 8.3 names on Windows.
+  const canonicalRepo = resolve(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: nested, encoding: 'utf8' }).trim());
+  assert.equal(result.repoRoot, canonicalRepo);
   assert.deepEqual(result.files, ['.duel/tasks/fix.md', '.duel/tasks/compare.json']);
   assert.match(readFileSync(taskPath, 'utf8'), /Acceptance criteria/);
   assert.equal(config.repo, '../..');
@@ -425,7 +431,7 @@ test('compare replaces existing report files on reruns', { skip: !shellAvailable
   assert.equal(JSON.parse(readFileSync(jsonPath, 'utf8')).schema, 'duel.compare/1');
 });
 
-test('compare terminates background children after a successful agent command', { skip: !shellAvailable }, async t => {
+test('compare terminates background children after a successful agent command', { skip: !shellAvailable || windowsOrphanCleanup }, async t => {
   const dir = tempDir(t);
   const repo = join(dir, 'repo');
   const lateMarker = join(dir, 'late-child-marker');

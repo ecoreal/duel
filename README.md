@@ -91,7 +91,7 @@ It includes `clash/2` and `rope/1`, sample bots, replay verification, tournament
 
 ## Current boundaries
 
-`duel compare` compares two coding-agent commands on one repository task using local Git worktrees and user-provided checks. It does not measure general model quality, token cost, or billing. The game commands run and replay 1v1 executable agents in `clash/2` and `rope/1`. Neither workflow is a security sandbox for untrusted commands.
+`duel compare` compares two coding-agent commands on one repository task using local Git worktrees and user-provided checks. It does not measure general model quality, token cost, or billing. The game commands run and replay 1v1 executable agents in `clash/2` and `rope/1`. Neither workflow is a security sandbox for untrusted commands. On Windows, a background process left behind by a bot or compare command that has already exited successfully is not stopped (timeouts are); see [#2](https://github.com/ecoreal/duel/issues/2).
 
 ## Tech stack & why
 

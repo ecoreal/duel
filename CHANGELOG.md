@@ -13,7 +13,7 @@
 - 📝 Arena docs use the latest committed standings and disclose network access for URL-based `duel adopt`.
 - 🔧 Supported Node.js baseline is now 22+, with CI coverage on majors 22, 24, and 26; Node 18 and 20 have reached end of life.
 - 🧰 Added a copyable comparison task and manifest starter, with first-run instructions that show where to install duel and how to configure repository checks.
-- 🧹 Compare commands and game agents now clean up leftover POSIX process-group and Windows process-tree children on normal exit, as well as on timeout.
+- 🧹 Compare commands and game agents now clean up leftover POSIX process-group children on normal exit, as well as on timeout. On Windows, process trees are terminated on timeout and output-cap, but background children left by a command that already exited successfully are not cleaned up yet ([#2](https://github.com/ecoreal/duel/issues/2)).
 - 🚀 `duel init` creates a starter task and manifest at the current Git repository root without overwriting existing files.
 - 📦 Added `npm run smoke:package` and wired it into CI to pack, install, initialize, and run a comparison from the actual npm tarball.
 - 🧪 Added regression coverage for background children after successful compare and game-agent exits, unnamed commands containing `=`, `duel init` root detection, no-overwrite behavior, and dry-run side effects; all 87 tests pass on Linux with Node.js 22.23.5, 24.14.1, and 26.14.0.
