@@ -1,6 +1,6 @@
 {
   "name": "duel-arena",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Compare coding agents on repository tasks with isolated Git worktrees, user-defined checks, and local reports. Includes a deterministic terminal agent arena.",
   "type": "module",
   "bin": {

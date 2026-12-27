@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-21)
 
 - 🎬 README opens with a recorded terminal demo and a match GIF, the one-line promise, a 60-second quick start and the four-line bash bot; `duel compare` documentation follows.
 - 🔢 `duel eval` rounds the average turns per game to one decimal.
