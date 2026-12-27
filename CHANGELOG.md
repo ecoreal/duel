@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 🧪 `examples/compare/demo.mjs`: an offline, no-model tour of `duel compare` — two pre-written candidate fixes for one task, compared twice from the same base commit with different checks; prints both report paths. The README now opens with this comparison workflow; the bot arena follows.
+
 - `duel compare --strict-setup` (manifest: `"strictSetup": true`) requires each setup step to pass in both worktrees before proceeding. A failed step skips both agents and all checks, exits 1 and leaves prior reports intact. The default continue policy and `duel.compare/1` report format are unchanged.
 
 - 📜 The replay format is now a documented, versioned public artifact: [docs/replay-format.md](docs/replay-format.md), `schemas/replay.schema.json`, and a test that validates every shipped example and every file `duel run` writes against the schema.

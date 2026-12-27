@@ -4,6 +4,8 @@ From an installed duel command, run `duel init` inside the target Git repository
 
 Copy `compare.json` and `fix.md` into `.duel/tasks/` in the repository you want to compare:
 
+To watch a comparison without any agent CLI, run `node examples/compare/demo.mjs` from the duel checkout: it builds a throwaway Git repository, compares two pre-written candidate fixes, and prints two report paths.
+
 ```sh
 mkdir -p .duel/tasks
 cp /path/to/duel/examples/compare/compare.json .duel/tasks/compare.json

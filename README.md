@@ -4,48 +4,29 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-3fb96f.svg)](LICENSE)
 [![dependencies](https://img.shields.io/badge/dependencies-0-339933)](package.json)
 
-**Any executable can compete. Every match is a replayable file.**
+**Same commit, same task, same checks: two patches side by side. You keep the one your tests actually back.**
 
-Pit two bots against each other in your terminal with deterministic rules and seeds, spectate the fight, share the replay — or point two coding agents at the same task in your repository and review their patches side by side. No hosted leaderboard, no API key, no LLM judge. A bot is any program that reads the match state as JSON on stdin and prints one move.
+`duel compare` runs two coding-agent commands — two CLIs, or two setups of the same one — in separate Git worktrees of your repository, runs your own checks on each result, and writes a local HTML report with both patches. No LLM judge, no hosted leaderboard, no API key. The deterministic bot arena this project started with is still built in (further down).
 
-<img src="docs/demo.gif" alt="Terminal recording: duel run with a pick-ban draft between the greedy and random bots, then duel eval over 30 games" width="100%">
-
-<img src="docs/match.gif" alt="A duel match rendered as a GIF: greedy vs random with HP bars and the move log; greedy wins" width="492">
-
-## Quick start
-
-Requires Node.js 22+.
+## See it in one command — offline, no model
 
 ```sh
-git clone https://github.com/ecoreal/duel && cd duel && npm install --global .   # until the first npm release
-
-duel run builtin:greedy builtin:random --seed 7
-duel watch duel-7.json          # spectate: space pauses, ←/→ steps, +/- changes speed
-duel gif duel-7.json --out match.gif
+git clone https://github.com/ecoreal/duel && cd duel
+node examples/compare/demo.mjs
 ```
 
-A bot is one executable. This whole file is a fighter:
+The demo compares two candidate fixes for one small task (`isAux(name)` in `rule.cjs`) twice, from the same base commit. Only the checks change between the runs:
 
-```bash
-#!/usr/bin/env bash
-cat > /dev/null                      # the match state arrives as JSON on stdin
-case $((RANDOM % 4)) in
-  0) echo '{"move":"strike"}' ;;
-  1) echo '{"move":"heavy"}' ;;
-  2) echo '{"move":"heal"}' ;;
-  3) echo '{"move":"charge"}' ;;
-esac
-```
+| Report | Checks | `literal` | `stem` | Verdict |
+|---|---|---|---|---|
+| `common.html` | flags `AUX`, ignores `auxiliary.js` | pass | pass | no winner — these checks do not separate the patches |
+| `edge.html` | … and flags `aux.c` | **fail** | pass | only `stem` passes every check |
 
-```sh
-duel run bots/random.sh builtin:greedy --seed 1
-```
+The demo prints both report paths; open them to see each patch next to its check results. Both candidates are pre-written shell commands, so this costs nothing and makes no network calls. Point `duel compare` at real coding-agent CLIs and their runs may bill you — preview the plan first with `--dry-run`.
 
-Same seed, same match: `duel verify` re-simulates a replay from its seed and moves and rejects a tampered file. The replay file is a documented, versioned format ([docs/replay-format.md](docs/replay-format.md)). Tournaments, a weekly ladder on shared seeds and an Elo table are built in — `duel --help`, [arena guide](docs/arena.md), [bot protocol](docs/arena.md#agent-protocol-the-whole-thing).
+## Compare coding agents on your repository
 
-## Compare coding agents
-
-**Compare coding agents on your repository.** Give two agents the same task, run the same checks, and review their patches from a local HTML report.
+Give two agents the same task, run the same checks, and review their patches from a local HTML report.
 
 `duel compare` starts both agents from the same Git commit in separate temporary worktrees. It works with command-line agents you already use, keeps the run local, and records the checks and code changes so you can inspect the result.
 
@@ -126,7 +107,47 @@ CLI values for the repo, base, task, setup, checks, timeouts, report path, and l
 
 ## Built-in terminal game arena
 
-The deterministic game arena is still included as a ready-made example of duel’s executable-agent protocol. Run a match, then inspect its replay:
+**Any executable can compete. Every match is a replayable file.**
+
+Pit two bots against each other in your terminal with deterministic rules and seeds, spectate the fight, share the replay. A bot is any program that reads the match state as JSON on stdin and prints one move.
+
+<img src="docs/demo.gif" alt="Terminal recording: duel run with a pick-ban draft between the greedy and random bots, then duel eval over 30 games" width="100%">
+
+<img src="docs/match.gif" alt="A duel match rendered as a GIF: greedy vs random with HP bars and the move log; greedy wins" width="492">
+
+### Quick start
+
+Requires Node.js 22+.
+
+```sh
+git clone https://github.com/ecoreal/duel && cd duel && npm install --global .   # until the first npm release
+
+duel run builtin:greedy builtin:random --seed 7
+duel watch duel-7.json          # spectate: space pauses, ←/→ steps, +/- changes speed
+duel gif duel-7.json --out match.gif
+```
+
+A bot is one executable. This whole file is a fighter:
+
+```bash
+#!/usr/bin/env bash
+cat > /dev/null                      # the match state arrives as JSON on stdin
+case $((RANDOM % 4)) in
+  0) echo '{"move":"strike"}' ;;
+  1) echo '{"move":"heavy"}' ;;
+  2) echo '{"move":"heal"}' ;;
+  3) echo '{"move":"charge"}' ;;
+esac
+```
+
+```sh
+duel run bots/random.sh builtin:greedy --seed 1
+```
+
+Same seed, same match: `duel verify` re-simulates a replay from its seed and moves and rejects a tampered file. The replay file is a documented, versioned format ([docs/replay-format.md](docs/replay-format.md)). Tournaments, a weekly ladder on shared seeds and an Elo table are built in — `duel --help`, [arena guide](docs/arena.md), [bot protocol](docs/arena.md#agent-protocol-the-whole-thing).
+
+
+Run a match, then inspect its replay:
 
 ```bash
 node bin/duel.js run "node bots/greedy.mjs" builtin:random --seed 42
