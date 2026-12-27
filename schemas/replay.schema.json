@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ecoreal.github.io/duel/schemas/replay.schema.json",
+  "title": "duel replay (format version 1)",
+  "description": "A recorded duel match. `seed` + `moves` (+ optional `bans`) under the named `game` ruleset reproduce `log` and `result` exactly; `duel verify <file>` re-simulates and checks them. Replaying never needs a network or an API key. See docs/replay-format.md.",
+  "type": "object",
+  "required": ["version", "game", "seed", "players", "moves", "result", "log"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1, "description": "Replay format version. duel writes 1; a future incompatible format bumps this and keeps old replays verifiable." },
+    "game": { "enum": ["clash/1", "clash/2", "rope/1"], "description": "Ruleset id. Older rulesets stay verifiable forever (`duel rules` prints each one)." },
+    "seed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "PRNG seed; the same seed, game, bans and moves always produce the same log and result." },
+    "players": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "description": "Side A, then side B. `name` is the display label written by the CLI or the tournament.",
+      "items": {
+        "type": "object", "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "cmd": { "type": "string", "description": "Optional provenance: the executable that produced this side's moves. Informational only; replays never re-run bots." }
+        }
+      }
+    },
+    "bans": {
+      "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Present only when a pick-ban draft happened. Moves removed from BOTH fighters' move sets, in draft order. The seed decides who bans first."
+    },
+    "moves": {
+      "type": "array",
+      "description": "One entry per turn: [move chosen by side A, move chosen by side B]. Turns are simultaneous.",
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string", "minLength": 1 } }
+    },
+    "result": {
+      "type": "object", "required": ["winner", "turns", "stop"],
+      "properties": {
+        "winner": { "enum": ["a", "b", "draw"] },
+        "turns": { "type": "integer", "minimum": 0, "description": "Number of completed turns (log.length)." },
+        "stop": { "enum": ["winner", "moves", "maxturns"], "description": "Why the match ended: a fighter went down, a side ran out of moves (agent failure), or the turn limit was reached." },
+        "hp": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer" }, "description": "clash/1 and clash/2: final HP [A, B]." },
+        "knot": { "type": "integer", "description": "rope/1: final knot position; positive favours A." }
+      }
+    },
+    "log": {
+      "type": "array",
+      "description": "Per-turn state after both moves resolved. Written by the engine and compared byte-for-byte by `duel verify`; treat it as engine output, not input.",
+      "items": {
+        "type": "object", "required": ["turn", "moves"],
+        "properties": {
+          "turn": { "type": "integer", "minimum": 1 },
+          "moves": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

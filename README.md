@@ -41,7 +41,7 @@ esac
 duel run bots/random.sh builtin:greedy --seed 1
 ```
 
-Same seed, same match: `duel verify` re-simulates a replay from its seed and moves and rejects a tampered file. Tournaments, a weekly ladder on shared seeds and an Elo table are built in — `duel --help`, [arena guide](docs/arena.md), [bot protocol](docs/arena.md#agent-protocol-the-whole-thing).
+Same seed, same match: `duel verify` re-simulates a replay from its seed and moves and rejects a tampered file. The replay file is a documented, versioned format ([docs/replay-format.md](docs/replay-format.md)). Tournaments, a weekly ladder on shared seeds and an Elo table are built in — `duel --help`, [arena guide](docs/arena.md), [bot protocol](docs/arena.md#agent-protocol-the-whole-thing).
 
 ## Compare coding agents
 

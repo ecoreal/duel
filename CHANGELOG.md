@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 📜 The replay format is now a documented, versioned public artifact: [docs/replay-format.md](docs/replay-format.md), `schemas/replay.schema.json`, and a test that validates every shipped example and every file `duel run` writes against the schema.
+
 ## 0.2.0 (2026-12-21)
 
 - 🎬 README opens with a recorded terminal demo and a match GIF, the one-line promise, a 60-second quick start and the four-line bash bot; `duel compare` documentation follows.
