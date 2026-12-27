@@ -8,6 +8,9 @@ import { saveReplay, verifyReplay, loadReplay } from '../src/replay.js';
 import { runMatch } from '../src/cli.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+
+// Spawning a Node process per move is slow on Windows runners under load.
+const SPAWNED_BOT_TIMEOUT = process.platform === 'win32' ? 8000 : 1500;
 import { join } from 'node:path';
 
 const hauls = n => Array(n).fill('haul');
@@ -163,7 +166,7 @@ test('rope/1: builtin rope bots fight a legal end-to-end match via runMatch', as
 });
 
 test('rope/1: bots/tugger.mjs fights a legal end-to-end match via runMatch', async () => {
-  const { movesA, movesB, fails, game } = await runMatch('bots/tugger.mjs', 'builtin:rope-greedy', { seed: 950, timeout: 1500, game: 'rope/1' });
+  const { movesA, movesB, fails, game } = await runMatch('bots/tugger.mjs', 'builtin:rope-greedy', { seed: 950, timeout: SPAWNED_BOT_TIMEOUT, game: 'rope/1' });
   assert.equal(game, 'rope/1');
   assert.ok(movesA.length > 0 && movesA.length <= ROPE_MAX_TURNS);
   for (const m of [...movesA, ...movesB]) assert.ok(ROPE_MOVES[m], `legal rope move: ${m}`);

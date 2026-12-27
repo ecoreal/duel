@@ -267,7 +267,18 @@ function readGitTextLimited(args, cwd, maxChars) {
 }
 
 async function readDiff(repo, baseCommit) {
-  git(['add', '-N', '--', '.'], repo);
+  // Windows runners occasionally reject `git add -N` with a transient index
+  // lock (antivirus, search indexer); one short retry keeps reports reliable.
+  try {
+    git(['add', '-N', '--', '.'], repo);
+  } catch (first) {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    try {
+      git(['add', '-N', '--', '.'], repo);
+    } catch {
+      throw first;
+    }
+  }
   const changedFiles = git(['diff', '--no-ext-diff', '--no-color', '--name-only', baseCommit, '--'], repo)
     .split('\n').filter(Boolean);
   const { text: fullDiff, truncated } = await readGitTextLimited(
