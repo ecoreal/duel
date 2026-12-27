@@ -75,6 +75,7 @@ try {
   cli(process.execPath, installedCli, [
     'compare', '--config', '.duel/tasks/compare.json',
     '--agent', 'first=true', '--agent', 'second=true',
+    '--setup', 'test -f README.md', '--strict-setup',
     '--check', 'git diff --check', '--out', join(reportDir, 'package-smoke.html'),
   ], target);
   const report = JSON.parse(readFileSync(reportPath, 'utf8'));

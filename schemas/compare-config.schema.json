@@ -16,6 +16,11 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
+    "strictSetup": {
+      "type": "boolean",
+      "default": false,
+      "description": "Require each setup step to pass on both sides before continuing. On failure neither agent runs and no new report is written."
+    },
     "checks": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }

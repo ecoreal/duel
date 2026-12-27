@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `duel compare --strict-setup` (manifest: `"strictSetup": true`) requires each setup step to pass in both worktrees before proceeding. A failed step skips both agents and all checks, exits 1 and leaves prior reports intact. The default continue policy and `duel.compare/1` report format are unchanged.
+
 - 📜 The replay format is now a documented, versioned public artifact: [docs/replay-format.md](docs/replay-format.md), `schemas/replay.schema.json`, and a test that validates every shipped example and every file `duel run` writes against the schema.
 
 ## 0.2.0 (2026-12-21)

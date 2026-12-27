@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const COMPARE_FLAG_KEYS = new Set([
-  'agents', 'checks', 'setup', 'task', 'taskFile', 'config', 'repo', 'base',
+  'agents', 'checks', 'setup', 'strictSetup', 'task', 'taskFile', 'config', 'repo', 'base',
   'agentTimeout', 'stepTimeout', 'includeLogs', 'out', 'dryRun',
 ]);
 const HELP = `⚔ duel ${VERSION} — compare coding agents and play deterministic terminal games
@@ -19,7 +19,8 @@ usage:
   duel init                          create a compare task and manifest in the current Git repository
   duel compare (--task TEXT | --task-file FILE | --config FILE) --agent NAME=COMMAND --agent NAME=COMMAND
                 [--check COMMAND] [--setup COMMAND] [--repo DIR] [--base REF] [--out report.html]
-                [--agent-timeout MS] [--step-timeout MS] [--include-logs | --no-logs] [--dry-run]
+                [--strict-setup | --no-strict-setup] [--agent-timeout MS] [--step-timeout MS]
+                [--include-logs | --no-logs] [--dry-run]
                                       compare coding agents on the same repository task
   duel run <agentA> <agentB> [--seed N] [--game clash/2|rope/1] [--timeout MS] [--json]
                               [--pickban] each side bans one move before the match
@@ -44,6 +45,8 @@ an agent is any executable: it reads the match state as JSON on stdin
 and prints {"move":"<one of view.moves>"} on stdout.
 for compare, {task}, {task_file}, and {repo} expand inside each agent command;
 at least one --check is required without --config. CLI options override config values.
+--strict-setup stops before either agent runs if a setup step fails on either side.
+--no-strict-setup continues after setup failures and records them in the report (default).
 --include-logs stores the first 16 KiB per output stream per process; --no-logs disables it.
 --dry-run validates the inputs and previews report paths without running setup, agent, or check commands.
 Worktrees isolate files, not permissions.
@@ -56,6 +59,8 @@ function parseFlags(argv) {
     if (a === '--agent') (flags.agents ??= []).push(argv[++i]);
     else if (a === '--check') (flags.checks ??= []).push(argv[++i]);
     else if (a === '--setup') (flags.setup ??= []).push(argv[++i]);
+    else if (a === '--strict-setup') flags.strictSetup = true;
+    else if (a === '--no-strict-setup') flags.strictSetup = false;
     else if (a === '--task') flags.task = argv[++i];
     else if (a === '--task-file') flags.taskFile = argv[++i];
     else if (a === '--config') flags.config = argv[++i];
@@ -143,6 +148,7 @@ export async function main(argv) {
       ...taskOptions,
       agents: flags.agents || [],
       setup: flags.setup?.length ? flags.setup : config.setup || [],
+      strictSetup: flags.strictSetup ?? config.strictSetup ?? false,
       checks: flags.checks?.length ? flags.checks : config.checks || [],
       out: flags.out ?? config.out,
       agentTimeout: flags.agentTimeout ?? config.agentTimeout,
@@ -155,6 +161,7 @@ export async function main(argv) {
       console.log(`⚔ compare dry run · ${plan.repoPath} · ${plan.baseCommit.slice(0, 12)}`);
       console.log(`  agents: ${plan.agents.map(agent => agent.name).join(' · ')}`);
       console.log(`  setup steps per agent: ${plan.setupCommands.length} · checks per agent: ${plan.checkCommands.length}`);
+      console.log(`  setup policy: ${plan.strictSetup ? 'strict (both sides must pass)' : 'continue on failure'}`);
       console.log(`  logs: ${plan.includeLogs ? 'included by request' : 'disabled'}`);
       for (const warning of plan.warnings) console.log(`  note: ${warning}`);
       console.log(`  reports would be written to: ${htmlPath} · ${jsonPath}`);

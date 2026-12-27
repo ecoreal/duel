@@ -51,7 +51,7 @@ Same seed, same match: `duel verify` re-simulates a replay from its seed and mov
 
 Use `--dry-run` to resolve the task, Git base, agent names, checks, and report paths before starting. It creates no worktrees or reports and does not run agent, setup, or check commands.
 
-## Compare coding agents
+### Set up a task
 
 Install duel from its checkout, then scaffold a task in the repository you want to compare:
 
@@ -76,7 +76,9 @@ duel compare \
   --agent 'claude=claude -p --permission-mode acceptEdits {task}'
 ```
 
-`{task}` is replaced with a safely quoted task argument; `{task_file}` and `{repo}` are available for agents that accept a file or workspace path. Wrapper commands can also read `DUEL_TASK_FILE`, `DUEL_REPO`, `DUEL_AGENT_NAME`, and `DUEL_BASE_COMMIT` from the environment. If the repository needs dependencies installed, add a setup command such as `--setup 'npm ci'` when it has a committed npm lockfile.
+`{task}` is replaced with a safely quoted task argument; `{task_file}` and `{repo}` are available for agents that accept a file or workspace path. Wrapper commands can also read `DUEL_TASK_FILE`, `DUEL_REPO`, `DUEL_AGENT_NAME`, and `DUEL_BASE_COMMIT` from the environment. If the repository has a committed npm lockfile, use `--setup 'npm ci' --strict-setup` to install dependencies before spending an agent call.
+
+**`--strict-setup`** runs each setup step on both sides and waits for both to pass before moving on. If either side fails, times out, or cannot start, duel exits 1 with the step number and affected agent names. Neither agent runs, checks are skipped, and any previous reports are left untouched. By default, duel continues after setup failures and counts them against the affected side. Set `"strictSetup": true` in the manifest to opt in, or override it with `--no-strict-setup`. `--dry-run` shows the effective policy without executing anything.
 
 Each `--setup` and `--check` command runs in both worktrees; repeat either flag to run multiple commands. At least one `--check` is required. The summary is based on agent exit status and those checks; duel does not use an LLM judge. If neither agent passes, the command exits 1 after writing the report. The HTML report and JSON sidecar include the base commit, task, setup/check commands, timings, changed files, and final patches (up to 250,000 characters per patch). The JSON format is versioned as `duel.compare/1` and described by [`compare-report.schema.json`](schemas/compare-report.schema.json). The files are written locally as `duel-compare.html` and `duel-compare.json` by default; `--out reports/fix` writes `reports/fix.html` and `reports/fix.json`. On POSIX systems, report files are private to your user by default.
 
@@ -106,6 +108,7 @@ Put task details and checks in a versioned JSON file, for example `.duel/tasks/f
   "base": "HEAD",
   "taskFile": "fix.md",
   "setup": ["npm ci"],
+  "strictSetup": true,
   "checks": ["npm test"],
   "out": "../../reports/fix.html"
 }

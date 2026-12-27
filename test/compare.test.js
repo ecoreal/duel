@@ -73,6 +73,17 @@ test('compare config resolves file paths relative to the manifest and rejects un
   assert.throws(() => loadCompareConfig(manifest), /agentTimeout must be a positive number of milliseconds/);
 });
 
+test('strictSetup must be a boolean in manifests and API calls, even for a preview', async t => {
+  const manifest = join(tempDir(t), 'task.json');
+  for (const strictSetup of ['false', 1, null]) {
+    writeFileSync(manifest, JSON.stringify({ schemaVersion: 1, task: 'x', strictSetup }));
+    assert.throws(() => loadCompareConfig(manifest), /strictSetup must be a boolean/);
+    await assert.rejects(compareAgents({
+      task: 'x', agents: ['one=true', 'two=true'], checks: ['true'], dryRun: true, strictSetup,
+    }), /strictSetup must be a boolean/);
+  }
+});
+
 test('compare keeps equals signs inside unnamed agent commands', { skip: !shellAvailable }, async t => {
   const dir = tempDir(t);
   const repo = join(dir, 'repo');
@@ -124,16 +135,105 @@ test('compare dry run validates the plan without creating worktrees, reports, or
     'compare', '--repo', repo, '--task', 'Check the planned task.',
     '--agent', `alpha=touch ${quote(marker)}`, '--agent', 'beta=true',
     '--setup', `touch ${quote(marker)}`, '--check', `touch ${quote(marker)}`,
-    '--out', join(reportDirectory, 'dry-run'), '--dry-run',
+    '--out', join(reportDirectory, 'dry-run'), '--strict-setup', '--dry-run',
   ], { cwd: dir, encoding: 'utf8', timeout: 10_000 });
 
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /compare dry run/);
+  assert.match(result.stdout, /setup policy: strict/);
   assert.match(result.stdout, /no worktrees were created and setup, agent, and check commands were not run/);
   assert.equal(existsSync(marker), false);
   assert.equal(existsSync(reportDirectory), false);
   assert.equal(git(['worktree', 'list', '--porcelain'], repo).split('\n').filter(line => line.startsWith('worktree ')).length, 1);
+});
+
+test('strict setup stops both sides at a failed step and preserves earlier reports', { skip: !shellAvailable }, t => {
+  const dir = tempDir(t);
+  const repo = join(dir, 'repo');
+  makeRepo(repo);
+  const out = join(dir, 'result');
+  for (const ext of ['html', 'json']) writeFileSync(`${out}.${ext}`, `old ${ext}`);
+  // Worktree cleanup must not erase the evidence of any unexpected command.
+  const marker = join(dir, 'unexpected');
+  const mark = `touch ${quote(marker)}`;
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL('../bin/duel.js', import.meta.url)),
+    'compare', '--repo', repo, '--task', 'Stop before spending.', '--strict-setup',
+    '--setup', 'true', '--setup', 'if [ "$DUEL_AGENT_NAME" = left ]; then exit 23; fi',
+    '--setup', mark, '--agent', `left=${mark}`, '--agent', `right=${mark}`,
+    '--check', mark, '--out', out,
+  ], { encoding: 'utf8', timeout: 30_000 });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /setup step 2 failed.*left: exit 23/);
+  assert.match(result.stderr, /no new report/i);
+  assert.doesNotMatch(result.stderr, /DUEL_AGENT_NAME|right: exit/);
+  assert.equal(existsSync(marker), false);
+  for (const ext of ['html', 'json']) assert.equal(readFileSync(`${out}.${ext}`, 'utf8'), `old ${ext}`);
+  assert.equal(git(['worktree', 'list'], repo).trim().split('\n').length, 1);
+});
+
+test('strict setup identifies both timed-out sides without writing a report', { skip: !shellAvailable }, async t => {
+  const dir = tempDir(t);
+  const repo = join(dir, 'repo');
+  makeRepo(repo);
+  const marker = join(dir, 'unexpected');
+  const mark = `touch ${quote(marker)}`;
+  const out = join(dir, 'result');
+  await assert.rejects(compareAgents({
+    repo, task: 'Require setup.', strictSetup: true, setup: ['sleep 5'], stepTimeout: 100,
+    agents: [`one=${mark}`, `two=${mark}`], checks: [mark], out,
+  }), /setup step 1 failed.*one: timed out.*two: timed out/);
+  assert.equal(existsSync(marker), false);
+  assert.equal(existsSync(`${out}.html`), false);
+  assert.equal(existsSync(`${out}.json`), false);
+  assert.equal(git(['worktree', 'list'], repo).trim().split('\n').length, 1);
+});
+
+test('a manifest can require setup; CLI opt-out restores the default continue policy', { skip: !shellAvailable }, async t => {
+  const dir = tempDir(t);
+  const repo = join(dir, 'repo');
+  makeRepo(repo);
+  const config = {
+    repo, task: 'Compare identical commands.', setup: ['test "$DUEL_AGENT_NAME" != left'],
+    checks: ['test -f result.txt'], out: join(dir, 'result'),
+  };
+  const agents = ['left=echo ran > result.txt', 'right=echo ran > result.txt'];
+  const { report } = await compareAgents({ ...config, agents });
+  assert.equal(report.winner, 'right');
+  assert.deepEqual(report.agents.map(a => a.checks[0].exitCode), [0, 0]);
+
+  const manifest = join(dir, 'task.json');
+  writeFileSync(manifest, JSON.stringify({ schemaVersion: 1, ...config, strictSetup: true }));
+  const args = ['compare', '--config', manifest, '--agent', agents[0], '--agent', agents[1]];
+  await assert.rejects(main(args), /setup step 1 failed.*left: exit 1/);
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL('../bin/duel.js', import.meta.url)), ...args, '--no-strict-setup',
+  ], { encoding: 'utf8', timeout: 30_000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /right passed every configured check/);
+});
+
+test('strict setup does not short-circuit checks or change their verdict', { skip: !shellAvailable }, async t => {
+  const dir = tempDir(t);
+  const repo = join(dir, 'repo');
+  makeRepo(repo);
+  for (const [check, passed, winner] of [
+    ['true', [true, true], null], ['false', [false, false], null],
+    ['test "$DUEL_AGENT_NAME" = one', [true, false], 'one'],
+  ]) {
+    const { report } = await compareAgents({
+      repo, task: 'Run all checks.', strictSetup: true, setup: ['echo ready > ready', 'test -s ready'],
+      agents: ['one=true', 'two=true'], checks: [check, 'true'], out: join(dir, 'result'),
+    });
+    assert.equal(report.winner, winner);
+    assert.deepEqual(report.agents.map(a => a.passed), passed);
+    assert.ok(report.agents.every(a => a.setup.length === 2 && a.checks.length === 2));
+    assert.equal(report.schema, 'duel.compare/1');
+    assert.ok(!('strictSetup' in report));
+  }
 });
 
 test('duel init creates task files at the repository root from a nested directory', t => {
@@ -223,6 +323,15 @@ test('compare report shows command launch errors on the affected steps', { skip:
   assert.ok(report.agents.every(agent => agent.checks[0].error?.includes('spawn sh ENOENT')));
   const html = readFileSync(`${out}.html`, 'utf8');
   assert.ok(html.includes('class="fail">could not start: spawn sh ENOENT</span>'));
+
+  const strict = spawnSync(process.execPath, [
+    fileURLToPath(new URL('../bin/duel.js', import.meta.url)),
+    'compare', '--repo', repo, '--task', 'Stop on launch failure.', '--strict-setup', '--setup', 'true',
+    '--agent', 'alpha=true', '--agent', 'beta=true', '--check', 'true', '--out', out,
+  ], { env: { ...process.env, PATH: fakePath }, encoding: 'utf8', timeout: 10_000 });
+  assert.equal(strict.status, 1);
+  assert.match(strict.stderr, /setup step 1 failed.*alpha: could not start: spawn sh ENOENT/);
+  assert.equal(readFileSync(`${out}.html`, 'utf8'), html);
 });
 
 test('compare fails instead of hiding untracked files when Git cannot stage intent-to-add', { skip: process.platform === 'win32' }, async t => {

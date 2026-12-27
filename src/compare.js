@@ -27,7 +27,7 @@ function git(args, cwd) {
   }
 }
 
-const CONFIG_KEYS = new Set(['$schema', 'schemaVersion', 'repo', 'base', 'task', 'taskFile', 'setup', 'checks', 'out', 'agentTimeout', 'stepTimeout', 'includeLogs']);
+const CONFIG_KEYS = new Set(['$schema', 'schemaVersion', 'repo', 'base', 'task', 'taskFile', 'setup', 'strictSetup', 'checks', 'out', 'agentTimeout', 'stepTimeout', 'includeLogs']);
 
 export function loadCompareConfig(path) {
   const configPath = resolve(path);
@@ -58,6 +58,7 @@ export function loadCompareConfig(path) {
     }
   }
   if (config.includeLogs != null && typeof config.includeLogs !== 'boolean') throw new Error('compare config field "includeLogs" must be a boolean');
+  if (config.strictSetup !== undefined && typeof config.strictSetup !== 'boolean') throw new Error('compare config field strictSetup must be a boolean');
   const configDir = dirname(configPath);
   return {
     ...config,
@@ -200,12 +201,51 @@ function isSuccessful(result) {
   return result.exitCode === 0 && !result.timedOut && !result.error;
 }
 
-async function runSteps(commands, context, timeoutMs, includeLogs) {
-  const results = [];
-  for (const command of commands) {
+function stepStatus(step) {
+  if (isSuccessful(step)) return 'passed';
+  if (step.timedOut) return 'timed out';
+  if (step.signal) return `signal ${step.signal}`;
+  if (step.error) return `could not start: ${step.error}`;
+  return `exit ${step.exitCode ?? 'error'}`;
+}
+
+// Don't remove a worktree while its command is still running, even when the
+// other side rejects. Keep results in agent order, not completion order.
+async function waitForPhase(tasks) {
+  const outcomes = await Promise.allSettled(tasks);
+  const failure = outcomes.find(outcome => outcome.status === 'rejected');
+  if (failure) throw failure.reason;
+  return outcomes.map(outcome => outcome.value);
+}
+
+async function runSteps(commands, contexts, { timeoutMs, includeLogs, strictSetup = false }) {
+  async function runStep(command, context) {
     const result = await runShell(command, context.repo, context.env, timeoutMs, { includeLogs });
     if (result.interrupted) throw new Error('comparison interrupted');
-    results.push({ command, ...result });
+    return { command, ...result };
+  }
+
+  // Checks and ordinary setup run independently per side, recording every step.
+  if (!strictSetup) {
+    return waitForPhase(contexts.map(async context => {
+      const results = [];
+      for (const command of commands) results.push(await runStep(command, context));
+      return results;
+    }));
+  }
+
+  // Strict setup gates each pair of steps, not just the start of the agents.
+  const results = contexts.map(() => []);
+  for (const [index, command] of commands.entries()) {
+    const steps = await waitForPhase(contexts.map(context => runStep(command, context)));
+    const failures = [];
+    for (const [side, step] of steps.entries()) {
+      if (!isSuccessful(step)) failures.push(`${contexts[side].name}: ${stepStatus(step)}`);
+      results[side].push(step);
+    }
+    if (failures.length) {
+      throw new Error(`setup step ${index + 1} failed (${failures.join('; ')}); agents and checks were not run. No new report was written.`);
+    }
   }
   return results;
 }
@@ -360,11 +400,7 @@ function renderHtml(report) {
       ...agent.setup.map((step, index) => ({ label: `setup ${index + 1}: ${step.command}`, ...step })),
       ...agent.checks.map((step, index) => ({ label: `check ${index + 1}: ${step.command}`, ...step })),
     ].map(step => {
-      const status = isSuccessful(step) ? 'passed'
-        : step.timedOut ? 'timed out'
-          : step.signal ? `signal ${escapeHtml(step.signal)}`
-            : step.error ? `could not start: ${escapeHtml(step.error)}`
-              : `exit ${step.exitCode ?? 'error'}`;
+      const status = escapeHtml(stepStatus(step));
       return `<li><code>${escapeHtml(step.label)}</code><span class="${isSuccessful(step) ? 'pass' : 'fail'}">${status}</span> <small>${duration(step.durationMs)}</small>${logBlock('Command output', step.logs)}</li>`;
     }).join('');
     const files = agent.changedFiles.length
@@ -411,6 +447,7 @@ export async function compareAgents({
   taskFile,
   agents: agentSpecs = [],
   setup: setupCommands = [],
+  strictSetup = false,
   checks: checkCommands = [],
   out = 'duel-compare.html',
   agentTimeout,
@@ -433,6 +470,7 @@ export async function compareAgents({
   catch (error) { throw new Error(`cannot read task file ${taskFile}: ${error.message}`); }
   if (!taskText.trim()) throw new Error('task is empty');
   if (!checkCommands.length) throw new Error('add at least one --check so the comparison has an objective result');
+  if (typeof strictSetup !== 'boolean') throw new Error('strictSetup must be a boolean');
   if (typeof includeLogs !== 'boolean') throw new Error('includeLogs must be a boolean');
   if (typeof dryRun !== 'boolean') throw new Error('dryRun must be a boolean');
   if ([...setupCommands, ...checkCommands].some(command => typeof command !== 'string' || !command.trim())) {
@@ -456,6 +494,7 @@ export async function compareAgents({
         task: taskText,
         agents,
         setupCommands,
+        strictSetup,
         checkCommands,
         includeLogs,
         warnings,
@@ -483,32 +522,21 @@ export async function compareAgents({
     const contexts = agents.map((agent, index) => {
       const worktree = worktrees[index];
       const env = commandEnv({ name: agent.name, repo: worktree, taskFile: taskPath, baseCommit });
-      return { repo: worktree, env };
+      return { name: agent.name, repo: worktree, env };
     });
-    const setupOutcomes = await Promise.allSettled(contexts.map(context =>
-      runSteps(setupCommands, context, stepTimeoutMs, includeLogs)));
-    const setupFailure = setupOutcomes.find(outcome => outcome.status === 'rejected');
-    if (setupFailure) throw setupFailure.reason;
-    const setupResults = setupOutcomes.map(outcome => outcome.value);
+    const stepOptions = { timeoutMs: stepTimeoutMs, includeLogs };
+    const setupResults = await runSteps(setupCommands, contexts, { ...stepOptions, strictSetup });
 
     // Keep phases in lockstep: one agent must not begin while the other is
     // still installing dependencies, and checks start after both agents stop.
-    const agentOutcomes = await Promise.allSettled(agents.map(async (agent, index) => {
+    const agentResults = await waitForPhase(agents.map(async (agent, index) => {
       const context = contexts[index];
       const command = expandCommand(agent.command, { task: taskText, taskFile: taskPath, repo: context.repo });
       const result = await runShell(command, context.repo, context.env, agentTimeoutMs, { includeLogs });
       if (result.interrupted) throw new Error('comparison interrupted');
       return result;
     }));
-    const agentFailure = agentOutcomes.find(outcome => outcome.status === 'rejected');
-    if (agentFailure) throw agentFailure.reason;
-    const agentResults = agentOutcomes.map(outcome => outcome.value);
-
-    const checkOutcomes = await Promise.allSettled(contexts.map(context =>
-      runSteps(checkCommands, context, stepTimeoutMs, includeLogs)));
-    const checkFailure = checkOutcomes.find(outcome => outcome.status === 'rejected');
-    if (checkFailure) throw checkFailure.reason;
-    const checkResults = checkOutcomes.map(outcome => outcome.value);
+    const checkResults = await runSteps(checkCommands, contexts, stepOptions);
 
     runResults = await Promise.all(agents.map(async (agent, index) => {
       const setup = setupResults[index];
